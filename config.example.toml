@@ -1,0 +1,22 @@
+# mijia-mcp 配置文件（首次运行自动生成；修改后需重启 MCP 服务）
+
+[server]
+# 锁定的默认家庭名称；留空 "" 表示不限制（所有家庭）
+default_home = ""
+# 家庭/设备/场景列表的内存缓存秒数
+cache_ttl = 300
+# 认证文件路径；默认与 mijiaAPI 共用，通常无需修改
+# auth_path = "~/.config/mijia-api/auth.json"
+
+[control]
+# 是否允许写操作（控制设备/执行场景）。false = 只读
+enabled = false
+# 允许控制的设备白名单；空列表 = 除黑名单/危险设备外全部允许
+# 支持通配符，如 "客厅*"；匹配 设备名、房间、did、model
+allow = []
+# 黑名单，始终优先于白名单
+deny = ["*摄像头*", "*门锁*", "*燃气*", "*水阀*"]
+# 危险设备（锁/摄像头/燃气阀/水阀/保险箱）：false 时必须在 allow 里用精确设备名或 did 放行
+allow_dangerous = false
+# 是否允许执行米家手动场景（场景内容在米家 App 定义，不受 allow/deny 约束）
+allow_scenes = true
