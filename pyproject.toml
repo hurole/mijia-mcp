@@ -2,7 +2,7 @@
 name = "mijia-mcp"
 version = "0.1.0"
 description = "Agent-friendly MCP server for controlling Xiaomi Mi Home devices"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "mijiaAPI[mcp]>=5.0.0",
     "qrcode>=8.0",

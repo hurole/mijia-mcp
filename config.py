@@ -70,6 +70,20 @@ def _default_state_dir() -> Path:
     return Path(os.environ.get("MIJIA_MCP_STATE_DIR", str(DEFAULT_STATE_DIR))).expanduser()
 
 
+def _control_bool(values: dict, key: str, default: bool) -> bool:
+    value = values.get(key, default)
+    if not isinstance(value, bool):
+        raise ValueError(f"control.{key} 必须是 TOML 布尔值（true 或 false，不加引号）")
+    return value
+
+
+def _control_patterns(values: dict, key: str, default: list[str]) -> list[str]:
+    value = values.get(key, default)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"control.{key} 必须是字符串数组")
+    return list(value)
+
+
 def load_config() -> Config:
     state_dir = _default_state_dir()
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -85,14 +99,16 @@ def load_config() -> Config:
         data = tomllib.load(fh)
 
     server = data.get("server", {}) or {}
-    control_raw = data.get("control", {}) or {}
+    control_raw = data.get("control", {})
+    if not isinstance(control_raw, dict):
+        raise ValueError("[control] 必须是 TOML 配置表")
 
     control = ControlConfig(
-        enabled=bool(control_raw.get("enabled", False)),
-        allow=[str(item) for item in control_raw.get("allow", [])],
-        deny=[str(item) for item in control_raw.get("deny", DEFAULT_DENY)],
-        allow_dangerous=bool(control_raw.get("allow_dangerous", False)),
-        allow_scenes=bool(control_raw.get("allow_scenes", True)),
+        enabled=_control_bool(control_raw, "enabled", False),
+        allow=_control_patterns(control_raw, "allow", []),
+        deny=_control_patterns(control_raw, "deny", DEFAULT_DENY),
+        allow_dangerous=_control_bool(control_raw, "allow_dangerous", False),
+        allow_scenes=_control_bool(control_raw, "allow_scenes", True),
     )
 
     auth_env = os.environ.get("MIJIA_MCP_AUTH")

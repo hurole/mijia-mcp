@@ -38,7 +38,7 @@ INSTRUCTIONS = """米家（Mi Home）智能家居控制服务。使用步骤：
 2. 了解设备：list_homes / list_devices / list_scenes；get_home_snapshot 一次调用看全屋状态；get_device_status / get_device_capabilities 看单个设备的属性、取值和动作。
 3. 控制：control_device 一次调用可同时设置 power/brightness/color_temperature/target_temperature/mode/fan_level/cover_position；高级需求用 set_property / run_action；场景用 run_scene。
 4. 安全：控制功能默认关闭，需要在 ~/.config/mijia-mcp/config.toml 的 [control] 中设置 enabled = true 并重启服务；锁、摄像头、燃气阀、水阀等危险设备默认拦截。
-5. 所有工具返回 JSON 对象；ok=false 时阅读 error 提示（例如匹配到多个设备、属性不支持、被安全闸拦截），如实告知用户，不要反复重试写操作。"""
+5. 所有工具返回 JSON 对象；ok=false 时阅读 error 提示，如实告知用户，不要自动重试写操作。设备控制返回 code=1 时仅表示网关已接收，需回读相关状态再确认是否执行。"""
 
 mcp = FastMCP("mijia-mcp", instructions=INSTRUCTIONS)
 

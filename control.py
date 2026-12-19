@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -460,6 +461,26 @@ def _applied_entry(prop: dict, value: Any) -> dict:
     return entry
 
 
+def _write_results(ret: Any, expected_count: int) -> list[dict]:
+    results = ret if isinstance(ret, list) else [ret]
+    if not results or len(results) != expected_count:
+        raise MijiaMCPError(f"设备回执条数不符：预期 {expected_count} 条，收到 {len(results)} 条")
+    for item in results:
+        code = item.get("code") if isinstance(item, dict) else None
+        if type(code) is not int:
+            raise MijiaMCPError("设备回执缺少有效的整数 code")
+        if code not in (0, 1):
+            raise MijiaMCPError(f"设备返回错误: {json.dumps(item, ensure_ascii=False)}")
+    return results
+
+
+def _property_key(item: dict) -> tuple[str, int, int]:
+    did, siid, piid = (item.get(key) for key in ("did", "siid", "piid"))
+    if not isinstance(did, str) or not did or type(siid) is not int or type(piid) is not int:
+        raise MijiaMCPError("设备属性回执缺少有效的 did、siid 或 piid")
+    return did, siid, piid
+
+
 def _send_props(
     api,
     safety: Safety,
@@ -470,34 +491,37 @@ def _send_props(
     applied: dict,
 ) -> dict:
     detail = json.dumps(detail_obj, ensure_ascii=False)
+    expected = Counter(_property_key(param) for param in params)
     try:
         payload = params[0] if len(params) == 1 else params
         ret = api.set_devices_prop(payload)
-        results = ret if isinstance(ret, list) else [ret]
     except Exception as exc:
         safety.audit(action, device.summary(), detail, result=f"error: {exc}")
         raise MijiaMCPError(f"设置设备属性失败: {exc}") from exc
 
-    ok = all(isinstance(r, dict) and r.get("code") in (0, 1) for r in results)
-    codes = [r.get("code") for r in results if isinstance(r, dict)]
+    try:
+        results = _write_results(ret, len(params))
+        if Counter(_property_key(item) for item in results) != expected:
+            raise MijiaMCPError("设备属性回执与请求不匹配（目标错误、缺项或重复）")
+    except MijiaMCPError as exc:
+        safety.audit(action, device.summary(), detail, result=f"failed: {exc}")
+        raise MijiaMCPError(f"{exc}；部分属性可能已变更，请先回读设备状态，不要直接重试") from exc
+
+    unconfirmed = any(item["code"] == 1 for item in results)
     safety.audit(
         action,
         device.summary(),
         detail,
-        result="ok" if ok else f"failed: {json.dumps(results, ensure_ascii=False)}",
+        result="accepted_unconfirmed" if unconfirmed else "ok",
     )
-    if not ok:
-        raise MijiaMCPError(
-            f"设备返回错误: {json.dumps(results, ensure_ascii=False)}"
-        )
     payload_out: dict[str, Any] = {
         "ok": True,
         "device": device.summary(),
         "applied": applied,
         "results": results,
     }
-    if 1 in codes:
-        payload_out["note"] = "部分指令返回 code=1：网关已接收但无法确认执行结果"
+    if unconfirmed:
+        payload_out["note"] = "部分指令返回 code=1：网关已接收但无法确认执行结果，请回读设备状态"
     return payload_out
 
 
@@ -629,20 +653,23 @@ def run_action_impl(
     detail = json.dumps({"action": action["name"], "value": value}, ensure_ascii=False)
     try:
         ret = api.run_action(param)
-        results = ret if isinstance(ret, list) else [ret]
     except Exception as exc:
         safety.audit("run_action", device.summary(), detail, result=f"error: {exc}")
         raise MijiaMCPError(f"执行设备动作失败: {exc}") from exc
 
-    ok = all(isinstance(r, dict) and r.get("code") in (0, 1) for r in results)
+    try:
+        results = _write_results(ret, 1)
+    except MijiaMCPError as exc:
+        safety.audit("run_action", device.summary(), detail, result=f"failed: {exc}")
+        raise MijiaMCPError(f"{exc}；动作可能已执行，请勿直接重试") from exc
+
+    unconfirmed = results[0]["code"] == 1
     safety.audit(
         "run_action",
         device.summary(),
         detail,
-        result="ok" if ok else f"failed: {json.dumps(results, ensure_ascii=False)}",
+        result="accepted_unconfirmed" if unconfirmed else "ok",
     )
-    if not ok:
-        raise MijiaMCPError(f"设备返回错误: {json.dumps(results, ensure_ascii=False)}")
     payload: dict[str, Any] = {
         "ok": True,
         "device": device.summary(),
@@ -650,7 +677,7 @@ def run_action_impl(
         "value": value,
         "results": results,
     }
-    if any(isinstance(r, dict) and r.get("code") == 1 for r in results):
+    if unconfirmed:
         payload["note"] = "动作返回 code=1：网关已接收但无法确认执行结果"
     return payload
 
