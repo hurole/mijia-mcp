@@ -10,8 +10,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from config import Config
-from errors import MijiaMCPError
+from .config import Config
+from .errors import MijiaMCPError
 
 CATEGORY_NAMES = {
     "light": "灯",

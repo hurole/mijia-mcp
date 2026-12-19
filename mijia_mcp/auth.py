@@ -16,7 +16,7 @@ from typing import Any, Optional
 import qrcode
 from mijiaAPI import LoginError, mijiaAPI
 
-from config import Config
+from .config import Config
 
 
 class AuthRequired(RuntimeError):

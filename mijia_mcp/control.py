@@ -12,9 +12,9 @@ from typing import Any, Optional
 
 from mijiaAPI import get_device_info
 
-from devices import Catalog, Device
-from errors import MijiaMCPError
-from safety import Safety
+from .devices import Catalog, Device
+from .errors import MijiaMCPError
+from .safety import Safety
 
 CORE_PROP_NAMES = {
     "on",

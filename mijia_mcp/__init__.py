@@ -1,0 +1,1 @@
+"""Mi Home MCP server."""

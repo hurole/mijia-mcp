@@ -10,44 +10,34 @@
 
 ## 快速开始
 
-### 1. 安装
+### 1. 接入客户端
 
-需要 Python **3.11+**（推荐 3.12）、[uv](https://docs.astral.sh/uv/)、米家 App 和支持 stdio 的 MCP 客户端。以下为 macOS / Linux 命令：
-
-```bash
-git clone https://github.com/hurole/mijia-mcp.git
-cd mijia-mcp
-uv sync --locked --python 3.12
-```
-
-`uv` 根据 `pyproject.toml` 和 `uv.lock` 将依赖安装到 `.venv`。`--locked` 要求锁文件与依赖声明一致，不会在安装时改写它。
-
-### 2. 接入客户端
-
-将 `/path/to/mijia-mcp` 替换为仓库的绝对路径。使用 `mcpServers` 的客户端可参考以下 stdio 配置：
+需要 [uv](https://docs.astral.sh/uv/getting-started/installation/)、米家 App 和支持 stdio 的 MCP 客户端。客户端会用 `uvx` 从 PyPI 安装并启动服务，无需克隆仓库，也无需手动创建虚拟环境：
 
 ```json
 {
   "mcpServers": {
     "mijia": {
-      "command": "/path/to/mijia-mcp/.venv/bin/python",
-      "args": ["/path/to/mijia-mcp/server.py"]
+      "command": "uvx",
+      "args": ["mijia-mcp"]
     }
   }
 }
 ```
 
-**Hermes Agent** 使用以下命令配置并检查工具是否可用：
+若客户端找不到 `uvx`，将 `command` 改为它的绝对路径。**Hermes Agent** 可在 macOS 或 Linux 上用以下命令配置并检查工具是否可用：
 
 ```bash
-hermes config set mcp_servers.mijia.command /path/to/mijia-mcp/.venv/bin/python
-hermes config set mcp_servers.mijia.args '["/path/to/mijia-mcp/server.py"]'
+hermes config set mcp_servers.mijia.command "$(command -v uvx)"
+hermes config set mcp_servers.mijia.args '["mijia-mcp"]'
 hermes mcp test mijia
 ```
 
 配置完成后，在当前会话执行 `/reload-mcp`，或新开会话。`hermes mcp test` 只验证工具发现，不要用它做扫码登录。
 
-### 3. 扫码登录并读取状态
+要试用尚未发布到 PyPI 的仓库版本，可把客户端的 `args` 改为 `["--from", "git+https://github.com/hurole/mijia-mcp.git", "mijia-mcp"]`。
+
+### 2. 扫码登录并读取状态
 
 1. 在已接入 MCP 的会话中调用 `auth_status`。已有可用凭证时可以直接使用。
 2. 需要登录时调用 `login`；打开返回的本地二维码图片 `qr_image` 或网页 `qr_page`，用米家 App 扫码。二维码通常约 120 秒过期，扫码期间请保持 MCP 客户端连接。
@@ -110,13 +100,16 @@ allow_scenes = false
 
 ## 开发与测试
 
-[`server.py`](server.py) 注册 MCP 工具；`auth.py` 处理登录与凭证，`devices.py` 管理目录与设备匹配，`control.py` 负责规格及批量读写，`safety.py` 实施控制规则与审计。
+`mijia_mcp/server.py` 注册 MCP 工具；同目录的 `auth.py` 处理登录与凭证，`devices.py` 管理目录与设备匹配，`control.py` 负责规格及批量读写，`safety.py` 实施控制规则与审计。
 
 ```bash
+git clone https://github.com/hurole/mijia-mcp.git
+cd mijia-mcp
+uv sync --locked --python 3.12
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-依赖用 `uv add` / `uv remove` 管理，变更后一起提交 `pyproject.toml` 和 `uv.lock`。
+开发可用 `uv run --locked mijia-mcp` 启动服务。已有客户端也可以继续用 `.venv/bin/python` 启动仓库根目录的 `server.py`。项目要求 Python 3.11+；依赖用 `uv add` / `uv remove` 管理，变更后一起提交 `pyproject.toml` 和 `uv.lock`。
 
 测试覆盖配置校验、控制回执和真实 stdio 握手，使用临时配置与模拟 API，不需要米家凭证，也不会操作真实设备。服务日志写入 stderr，stdout 保留给 MCP 协议。
 

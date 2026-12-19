@@ -11,8 +11,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from config import Config
-from errors import MijiaMCPError
+from .config import Config
+from .errors import MijiaMCPError
 
 # Dangerous capability keywords. English tokens are matched against model /
 # category / spec_type; Chinese keywords against the user-facing device name.

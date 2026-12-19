@@ -1,9 +1,9 @@
 import unittest
 from unittest.mock import Mock
 
-from control import Spec, control_device_impl, run_action_impl, set_property_impl
-from devices import Device
-from errors import MijiaMCPError
+from mijia_mcp.control import Spec, control_device_impl, run_action_impl, set_property_impl
+from mijia_mcp.devices import Device
+from mijia_mcp.errors import MijiaMCPError
 
 
 DID = "test.lamp"

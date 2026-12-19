@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from config import DEFAULT_DENY, load_config
+from mijia_mcp.config import DEFAULT_DENY, load_config
 
 
 class ControlConfigTests(unittest.TestCase):
