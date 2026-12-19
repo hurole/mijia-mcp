@@ -17,9 +17,10 @@
 ```bash
 git clone https://github.com/hurole/mijia-mcp.git
 cd mijia-mcp
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
+uv sync --locked --python 3.12
 ```
+
+`uv` 根据 `pyproject.toml` 和 `uv.lock` 将依赖安装到 `.venv`。`--locked` 要求锁文件与依赖声明一致，不会在安装时改写它。
 
 ### 2. 接入客户端
 
@@ -112,8 +113,10 @@ allow_scenes = false
 [`server.py`](server.py) 注册 MCP 工具；`auth.py` 处理登录与凭证，`devices.py` 管理目录与设备匹配，`control.py` 负责规格及批量读写，`safety.py` 实施控制规则与审计。
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+uv run --locked python -m unittest discover -s tests -v
 ```
+
+依赖用 `uv add` / `uv remove` 管理，变更后一起提交 `pyproject.toml` 和 `uv.lock`。
 
 测试覆盖配置校验、控制回执和真实 stdio 握手，使用临时配置与模拟 API，不需要米家凭证，也不会操作真实设备。服务日志写入 stderr，stdout 保留给 MCP 协议。
 
