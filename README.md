@@ -1,218 +1,122 @@
 # mijia-mcp
 
-**English** | [简体中文](README.zh-CN.md)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB)
+![FastMCP](https://img.shields.io/badge/MCP-FastMCP-5B4B8A)
+![GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
-![Python](https://img.shields.io/badge/python-3.10%2B-3776AB)
-![MCP](https://img.shields.io/badge/MCP-FastMCP-5B4B8A)
-![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+让 Hermes Agent、Claude Code、Cursor 等 MCP 客户端按米家 App 里的**房间和设备名**查状态、控制设备。例如：「看看家里有哪些灯开着」「打开卧室灯泡，把亮度调到最高」。
 
-An agent-friendly [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server for controlling Xiaomi Mi Home (米家) smart-home devices. AI agents can discover devices by room and name, inspect their state in bulk, and control them using the same device names shown in the Mi Home app — without dealing with raw `did`, `siid`, or `piid` identifiers.
+服务基于 FastMCP 和 [`mijiaAPI`](https://github.com/Do1e/mijia-api)，通过 stdio 与客户端通信，设备读写走小米云端（不是局域网直连）。**首次启动默认只读。**
 
-Built on [`mijiaAPI`](https://github.com/Do1e/mijia-api) and FastMCP, and designed to work with Hermes Agent, Claude Code, Cursor, or any MCP-compatible client.
+## 快速开始
 
-## Features
+### 1. 安装
 
-- **QR-code login** — authorize through the Mi Home app; no password or 2FA handling. `login` returns a QR image and a local HTML page, and `login_status` reports progress.
-- **Human-friendly device resolution** — resolve by `did`, exact name, `room + name`, containment, or character-bigram similarity. Ambiguous matches return a candidate list instead of guessing.
-- **Fast, batched control** — `control_device` sets power, brightness, color temperature, target temperature, mode, fan level, and cover position in a single batched request. `get_home_snapshot` reads whole-home state grouped by home and room.
-- **Capability-aware validation** — properties, ranges, enums, and actions come from [MIoT specs](https://miot-spec.org/) and are cached on disk and in memory. Writes are validated for type, range, step, and enum values; enum names such as `cool` or `制冷` are accepted and mapped to numbers.
-- **Safety gate** — read-only by default; deny rules beat allow rules; locks, cameras, gas/water valves, and safes get extra protection; an audit log records every write attempt (including denied ones).
-- **Caching and graceful degradation** — home/device/scene catalogs are cached (300 s by default); failed devices are reported in a snapshot `attention` list without breaking the rest.
-
-## How it works
-
-```text
-Mi Home App (QR scan)
-        │
-        ▼
-auth.json (passToken / serviceToken / ssecurity)
-        │
-        ▼
-mijia-mcp (FastMCP, stdio) ──► Xiaomi cloud ──► Mi Home devices
-        │
-        ▼
-Agent (MCP tools)
-```
-
-Authentication uses the Mi Home account's cloud credentials managed by `mijiaAPI`. Control goes through Xiaomi's cloud API, so commands are applied within seconds and state is read on demand (polling, not push).
-
-## Project structure
-
-| File | Responsibility |
-|---|---|
-| `server.py` | FastMCP instance, 14 tool definitions, uniform error handling, `main()` |
-| `auth.py` | Credential loading, token refresh, QR-login state machine |
-| `devices.py` | Home/room/device/scene catalog cache and name resolver |
-| `control.py` | MIoT specs, value coercion, batched reads/writes, scenes, snapshots |
-| `safety.py` | Read-only gate, allow/deny lists, dangerous-device rules, audit log |
-| `config.py` | TOML config loader (creates safe defaults on first run) |
-| `errors.py` | Shared error types |
-| `config.example.toml` | Example configuration |
-| `pyproject.toml`, `requirements.txt` | Dependency metadata |
-
-## Requirements
-
-- Python **3.10+** (3.12 recommended)
-- [uv](https://docs.astral.sh/uv/) (recommended) or pip
-- A Xiaomi Mi Home account and the Mi Home app on your phone
-- An MCP-compatible client
-
-## Installation
+需要 Python **3.11+**（推荐 3.12）、[uv](https://docs.astral.sh/uv/)、米家 App 和支持 stdio 的 MCP 客户端。以下为 macOS / Linux 命令：
 
 ```bash
 git clone https://github.com/hurole/mijia-mcp.git
 cd mijia-mcp
-
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
-Direct dependencies: `mijiaAPI[mcp]>=5.0.0`, `qrcode`, `pillow`.
+### 2. 接入客户端
 
-## Configuration
-
-On first start, the server creates `~/.config/mijia-mcp/config.toml` with safe defaults (control disabled).
-
-Environment variable overrides:
-
-| Variable | Purpose | Default |
-|---|---|---|
-| `MIJIA_MCP_STATE_DIR` | State directory (config, specs cache, audit log, QR files) | `~/.config/mijia-mcp` |
-| `MIJIA_MCP_CONFIG` | Config file path | `$MIJIA_MCP_STATE_DIR/config.toml` |
-| `MIJIA_MCP_AUTH` | Credential file path | `~/.config/mijia-api/auth.json` |
-
-`[server]` section:
-
-| Key | Default | Description |
-|---|---|---|
-| `default_home` | `""` | Lock to a home by name; empty means all homes |
-| `cache_ttl` | `300` | Catalog cache lifetime in seconds |
-| `auth_path` | `~/.config/mijia-api/auth.json` | Credential file path (shared with `mijiaAPI`) |
-
-`[control]` section:
-
-| Key | Default | Description |
-|---|---|---|
-| `enabled` | `false` | Enable write operations; `false` keeps the server read-only |
-| `allow` | `[]` | Device allowlist. Empty means all non-dangerous devices. Supports `* ? []` globs matching name, did, model, category, room, and `room+name` |
-| `deny` | `["*摄像头*", "*门锁*", "*燃气*", "*水阀*"]` | Denylist; always evaluated before allow and dangerous-device checks |
-| `allow_dangerous` | `false` | Allow dangerous devices. When `false`, an exact device name or did in `allow` is required (wildcards do not count) |
-| `allow_scenes` | `true` | Allow `run_scene`; scene content is defined in the Mi Home app and is not filtered by device `allow`/`deny` |
-
-To enable control, set `enabled = true` in `[control]` and **restart the MCP server**.
-
-## Authentication
-
-1. Call the `login` tool. It creates a QR code and returns:
-   - `qr_image` — local path to a PNG (mode 600)
-   - `qr_page` — self-contained local HTML page with the QR
-   - `login_url`, `qr_image_url`, `expires_in_seconds` (about 120)
-2. Scan the QR code with the Mi Home app.
-3. Call `login_status` until it reports `success`.
-
-Credentials are stored by default at `~/.config/mijia-api/auth.json` (shared with the `mijiaAPI` CLI) and the file mode is tightened to `600` after login. The token typically lasts about 30 days; the server attempts silent refresh, and when that fails a new `login` scan is required. Existing valid credentials are reused or refreshed without prompting.
-
-## Connect an MCP client
-
-stdio configuration (adjust paths):
+将 `/path/to/mijia-mcp` 替换为仓库的绝对路径。使用 `mcpServers` 的客户端可参考以下 stdio 配置：
 
 ```json
 {
   "mcpServers": {
     "mijia": {
       "command": "/path/to/mijia-mcp/.venv/bin/python",
-      "args": ["/path/to/mijia-mcp/server.py"],
-      "env": {}
+      "args": ["/path/to/mijia-mcp/server.py"]
     }
   }
 }
 ```
 
-For Hermes Agent, the equivalent non-interactive setup is:
+**Hermes Agent** 使用以下命令配置并检查工具是否可用：
 
 ```bash
 hermes config set mcp_servers.mijia.command /path/to/mijia-mcp/.venv/bin/python
 hermes config set mcp_servers.mijia.args '["/path/to/mijia-mcp/server.py"]'
+hermes mcp test mijia
 ```
 
-Start a new session or reload MCP servers in the client after changing config. To run the server standalone:
+配置完成后，在当前会话执行 `/reload-mcp`，或新开会话。`hermes mcp test` 只验证工具发现，不要用它做扫码登录。
+
+### 3. 扫码登录并读取状态
+
+1. 在已接入 MCP 的会话中调用 `auth_status`。已有可用凭证时可以直接使用。
+2. 需要登录时调用 `login`；打开返回的本地二维码图片 `qr_image` 或网页 `qr_page`，用米家 App 扫码。二维码通常约 120 秒过期，扫码期间请保持 MCP 客户端连接。
+3. 调用 `login_status` 确认返回 `success`，再调用 `get_home_snapshot` 读取全屋状态。若 `login` 返回 `refreshed`，代表凭证已刷新，无需扫码。
+
+凭证默认保存在 `~/.config/mijia-api/auth.json`，与 `mijiaAPI` 共用；不要将凭证提交到仓库或发到聊天中。服务会尝试刷新凭证，刷新失败时再扫码登录。
+
+## 开启设备控制
+
+首次启动会生成 `~/.config/mijia-mcp/config.toml`。建议先只放行需要的设备，例如在现有 `[control]` 段修改以下字段（设备名请换成米家 App 里的名称）：
+
+```toml
+[control]
+enabled = true
+allow = ["灯泡"]
+allow_scenes = false
+```
+
+其他字段保持原样。修改后需重启 MCP 服务进程；在 Hermes 中可执行 `/reload-mcp`。
+
+**示例：开灯并调到最亮。** 先用 `get_device_capabilities` 读取该灯 `brightness` 的上限，再用 `control_device` 在一次调用中下发 `power=true` 和该亮度值。亮度并不总是 `0–100`；例如部分灯泡的范围是 `1–65535`。最后用 `get_device_status` 回读开关和亮度。
+
+### 控制规则与回执
+
+- `deny` 优先于 `allow`；`allow` 为空时，普通设备并非全部禁止，仍会执行黑名单和危险设备规则。规则可用通配符，匹配设备名、房间、型号、分类或 `did` 等。
+- 门锁、摄像头、燃气阀、水阀等设备有额外限制。`allow_dangerous = false` 时，只有 `allow` 里的确切设备名或 `did` 可通过这一限制，并且仍不能命中 `deny`。
+- `run_scene` 执行的是米家 App 中预设的动作，**不受单设备白名单或黑名单限制**。不需要场景时设置 `allow_scenes = false`。`run_action` 不开放小爱音箱的 `execute-text-directive` 动作。
+- `enabled`、`allow_dangerous` 和 `allow_scenes` 必须是无引号的 TOML 布尔值；`allow` 和 `deny` 必须是字符串数组。类型错误时服务拒绝启动。
+- 属性写入会逐项核对回执。`code=1` 只表示网关收到指令，不能确认设备已执行；如果回执缺失或不匹配，也可能已有部分属性改变。请先回读，不要直接重试。下发结果与安全规则拒绝记录在状态目录的 `audit.log`（JSON Lines）中。
+
+## 工具速查
+
+| 工具 | 用途 |
+| --- | --- |
+| `auth_status`、`login`、`login_status` | 查看凭证状态、发起扫码、查询登录进度 |
+| `list_homes`、`list_devices`、`list_scenes` | 查看家庭、房间、设备及手动场景 |
+| `refresh_devices` | 强制刷新目录；在米家 App 中新增或改名后使用 |
+| `get_home_snapshot` | 按家庭、房间批量读取设备状态；`full=true` 读取全部可读属性 |
+| `get_device_status`、`get_device_capabilities` | 查看单设备当前值，以及 MIoT 规格中的属性、取值范围和动作 |
+| `control_device` | 批量设置开关、亮度、色温、目标温度、模式、风速或窗帘位置 |
+| `set_property`、`run_action` | 设置指定可写属性，或执行设备支持的动作 |
+| `run_scene` | 按名称或 `scene_id` 执行手动场景 |
+
+设备类工具支持按设备名或 `did` 定位；重名时用 `room` 参数缩小范围。如果仍匹配到多个候选，服务会返回候选而不是擅自选一个。
+
+## 配置参考
+
+完整默认值见 [`config.example.toml`](config.example.toml)。`[server]` 中，`default_home` 可按名称限定家庭（默认留空，不限定），`cache_ttl` 控制家庭、设备、场景目录的缓存时长（默认 300 秒），`auth_path` 可指定凭证文件。
+
+| 环境变量 | 作用 | 未设置时 |
+| --- | --- | --- |
+| `MIJIA_MCP_STATE_DIR` | 状态目录，存放配置、规格缓存、二维码及审计日志 | `~/.config/mijia-mcp` |
+| `MIJIA_MCP_CONFIG` | 指定 TOML 文件 | 状态目录下的 `config.toml` |
+| `MIJIA_MCP_AUTH` | 指定凭证文件，优先于 `auth_path` | 先使用 `[server].auth_path`，再回退到 `~/.config/mijia-api/auth.json` |
+
+## 已知限制
+
+- 依赖非官方小米云端接口；网络、接口变更或风控都可能影响可用性。设备状态按需查询，不支持推送。
+- 缺少 `spec_type` 的旧 miIO、部分红外及蓝牙/Zigbee 子设备可能无法读写。查询全屋状态时可检查 `attention`；共享设备可能没有房间信息。
+
+## 开发与测试
+
+[`server.py`](server.py) 注册 MCP 工具；`auth.py` 处理登录与凭证，`devices.py` 管理目录与设备匹配，`control.py` 负责规格及批量读写，`safety.py` 实施控制规则与审计。
 
 ```bash
-/path/to/mijia-mcp/.venv/bin/python /path/to/mijia-mcp/server.py
+.venv/bin/python -m unittest discover -s tests -v
 ```
 
-The server uses stdio transport. All logs go to stderr; stdout is reserved for MCP traffic.
+测试覆盖配置校验、控制回执和真实 stdio 握手，使用临时配置与模拟 API，不需要米家凭证，也不会操作真实设备。服务日志写入 stderr，stdout 保留给 MCP 协议。
 
-## Tools
+## 许可证
 
-| Tool | Mode | Description |
-|---|---|---|
-| `auth_status` | read | Credential path, availability, expiration, last login status |
-| `login` | auth | Start QR-code login; returns QR image/page paths |
-| `login_status` | read | Poll login state: `idle` / `pending` / `success` / `error` |
-| `list_homes` | read | List homes and rooms with device counts |
-| `list_devices` | read | List devices; optional `room`, `home`, `online_only` filters |
-| `refresh_devices` | read | Force-refresh the home/device/scene cache |
-| `list_scenes` | read | List manual scenes; optional `home` filter |
-| `get_device_status` | read | Read all readable properties of one device plus writable properties and action names |
-| `get_device_capabilities` | read | Full property/range/enum/action definitions from the MIoT spec |
-| `get_home_snapshot` | read | Whole-home state grouped by home and room; `full=true` reads all readable properties |
-| `control_device` | control | Set `power`, `brightness`, `color_temperature`, `target_temperature`, `mode`, `fan_level`, `cover_position` in one request |
-| `set_property` | control | Set any writable property; enums accept text or numbers |
-| `run_action` | control | Execute a device action such as `toggle` |
-| `run_scene` | control | Execute a manual scene by name or `scene_id` |
-
-Typical flow: `login` → scan with the Mi Home app → `login_status` → `list_devices` / `get_home_snapshot` → `control_device` / `set_property`.
-
-Example agent calls (device names are the ones configured in your Mi Home app):
-
-```text
-get_home_snapshot()
-get_device_status(device="Bedroom Lamp", room="Bedroom")
-control_device(device="Bedroom Lamp", brightness=30, power=true)
-set_property(device="Living Room AC", property_name="mode", value="cool")
-```
-
-Every tool returns a JSON object: `{"ok": true, ...}` on success or `{"ok": false, "error": "..."}` on failure.
-
-## Safety
-
-- **Read-only by default** — `[control] enabled = false` blocks all control tools and `run_scene` with a message explaining how to enable them.
-- **Deny beats allow** — denylist rules are checked first, then the dangerous-device gate, then the allowlist.
-- **Dangerous devices** — detected by model/category tokens (`lock`, `camera`, `valve`, `gas`, `safe`, `doorbell`) and name keywords (门锁, 智能锁, 摄像头, 摄像, 监控, 燃气, 水阀, 阀门, 保险箱). With `allow_dangerous = false`, only an exact device name or `did` in `allow` lets them through.
-- **Blocked actions** — `execute-text-directive` (speaker natural-language commands that can reach every device) is always refused by `run_action`.
-- **Audit log** — `~/.config/mijia-mcp/audit.log` in JSON Lines format records timestamp, action, device metadata, detail, allowed flag, and result/reason for every write attempt.
-- **Scenes** — `run_scene` is not constrained by device allow/deny lists; gate it with `enabled` and `allow_scenes` and manage scene contents in the Mi Home app.
-
-## Performance notes
-
-- Device, home, and scene catalogs are cached in memory for 300 seconds; call `refresh_devices` after renaming or adding devices.
-- `get_home_snapshot` reads a compact set of core properties (power, brightness, color temperature, temperature/humidity, mode, position, etc.) and batches requests across devices. Use `full=true` for all readable properties (slower and larger).
-- MIoT specs are downloaded from `miot-spec.org` on first use and cached under `~/.config/mijia-mcp/specs/`; the first query for a model is slower.
-- Control runs through Xiaomi's cloud API: commands propagate within seconds, there is no push channel, and state is read on demand.
-
-## Known limitations
-
-- Built on an unofficial, reverse-engineered cloud API through `mijiaAPI`; upstream API or risk-control changes may break it without notice.
-- Credentials expire after about 30 days and require a new QR scan.
-- Devices without `spec_type` (legacy miIO devices) are unsupported. IR remote sub-devices and some Bluetooth/Zigbee sub-devices may lack specs or control support; failures are listed in the snapshot's `attention` array.
-- Shared devices are grouped under "共享设备 / 共享" and may lack room information.
-- `run_scene` bypasses per-device allow/deny rules (see Safety).
-- No automated test suite is included yet; offline smoke checks were run during development.
-
-## Contributing
-
-Issues and pull requests are welcome. Please keep changes focused, preserve the default read-only safety posture, and describe how you verified behavior. By contributing, you agree that your contributions are licensed under the same license as this project.
-
-## License
-
-This project is licensed under [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html). It depends on `mijiaAPI`, which is licensed under GPL-3.0; if you distribute this project or a modified version, you must comply with GPL-3.0.
-
-This is a community project and is not affiliated with or endorsed by Xiaomi. Use at your own risk.
-
-## Acknowledgements
-
-- [`Do1e/mijia-api`](https://github.com/Do1e/mijia-api) — Mi Home authentication, cloud API access, and MIoT spec handling.
-- [FastMCP](https://gofastmcp.com/) and the MCP ecosystem for the server framework.
-- [miot-spec.org](https://miot-spec.org/) for the public device specification data.
-- The Mi Home community projects whose agent-facing tool design informed this work.
+项目采用 [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html)，依赖 `mijiaAPI`（GPL-3.0）。这是社区项目，与小米官方无关。
